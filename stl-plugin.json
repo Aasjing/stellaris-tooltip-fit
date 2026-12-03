@@ -22,5 +22,9 @@
       "substitute": true
     }
   ],
-  "homepage": ""
+  "homepage": "https://github.com/Aasjing/stellaris-tooltip-fit",
+  "update": {
+    "github": "Aasjing/stellaris-tooltip-fit",
+    "asset": "tooltip-fit-*.zip"
+  }
 }
