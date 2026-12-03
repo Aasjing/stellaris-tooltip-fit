@@ -1,6 +1,7 @@
 # Tooltip Fit (tooltip-fit)
 
-版本 **0.1.0**。dll 注入插件：原版 tooltip 内容比屏幕还高时会顶到屏幕外、下半截看不到，
+版本 **0.1.0**。安装包见 [Releases](https://github.com/Aasjing/stellaris-tooltip-fit/releases/latest)
+（`tooltip-fit-0.1.0.zip` + `.sha256`）。dll 注入插件：原版 tooltip 内容比屏幕还高时会顶到屏幕外、下半截看不到，
 这个插件把它压到屏幕内，超出的部分用鼠标滚轮滚。
 
 - 逆向细节、地址表、结构偏移、为什么这么改：见 [`docs/DESIGN.md`](docs/DESIGN.md)
@@ -23,7 +24,7 @@
 ## 安装
 
 ```bat
-:: 用发布包
+:: 用发布包（从 Releases 下载）
 stl plugin install "tooltip-fit-0.1.0.zip"
 
 :: 或者开发时挂工作区这份（config/ 与 logs/ 留在工程目录）
