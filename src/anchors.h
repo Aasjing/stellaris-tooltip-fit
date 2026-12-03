@@ -94,7 +94,7 @@ struct Config {
   int screen_height = 0;    // 0 = 自动检测；否则用这个值（gui 坐标）
   bool log_all = false;     // yes = 每个 tooltip 都记一行（诊断用）
   bool resize_box = true;   // 压高度后把外框也缩到同样高（不缩的话背景会画到屏幕外）
-  int line_cap = 0;         // >70 = 改引擎把 tooltip 行数上限提到这么多（71..127，实验性）
+  int line_cap = 0;         // 0=关 1=只静态扩容 2=静态扩容+提上限（实验性）
 };
 const Config& config();
 

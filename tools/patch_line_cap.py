@@ -172,7 +172,9 @@ def main():
             plan.problems.append("宿主 0x%X 反汇编不出" % host)
             continue
         extra = SPILL_HEADROOM if spills else 0
-        delta = grow + extra
+        # 关键：帧大小必须保持和原来一样的 16 字节对齐，否则 rsp 歪 8 字节，
+        # 函数里 movaps/movdqa 往栈上写 xmm 就会 #GP（实测直接静默崩）
+        delta = ((grow + extra + 15) // 16) * 16
         frame_new = frame + delta
         # 结构体数组区在宿主帧里的位置（绝对 rsp 偏移）
         if base_rsp is not None:
