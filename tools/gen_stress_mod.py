@@ -23,6 +23,7 @@ import sys
 
 MARK_START = "# >>> tooltip_fit stress（gen_stress_mod.py 生成，删掉这一段就还原）"
 MARK_END = "# <<< tooltip_fit stress"
+TECH_TEXT_LINES = 150  # 压测科技“解锁说明”写多少行
 DEFAULT_MOD = r"E:\~~~~~~MOD_ceshi"
 GAME_CANDIDATES = [
     os.environ.get("STELLARIS_EXE", ""),
@@ -204,11 +205,53 @@ def write_localisation(mod_dir, line_count, tags):
                               ("_speed_mult", "航速")):
             chinese.append(' mod_%s%s:0 "%s（%s）"' % (tag, suffix, label, tag))
             english.append(' mod_%s%s:0 "weapon tag %s%s"' % (tag, suffix, tag, suffix.replace("_", " ")))
+    # 压测科技：解锁说明写成 150 行，专治“修正列表被引擎截断”测不出极端高度
+    chinese.extend([
+        ' zzp_tooltip_tech:0 "tooltip 压测科技（%d 行描述）"' % TECH_TEXT_LINES,
+        ' zzp_tooltip_tech_desc:0 "只为测 tooltip 高度，不影响游戏机制。"',
+        ' zzp_tooltip_tech_title:0 "解锁说明（长文本压测）"',
+        ' zzp_tooltip_tech_longdesc:0 "%s"' % "\\n".join("第 %03d 行 tooltip_fit 压测" % (i + 1)
+                                                       for i in range(TECH_TEXT_LINES)),
+    ])
+    english.extend([
+        ' zzp_tooltip_tech:0 "Tooltip stress tech (%d lines)"' % TECH_TEXT_LINES,
+        ' zzp_tooltip_tech_desc:0 "Only here to make a tall tooltip."',
+        ' zzp_tooltip_tech_title:0 "Unlock note (long text test)"',
+        ' zzp_tooltip_tech_longdesc:0 "%s"' % "\\n".join("line %03d tooltip_fit stress" % (i + 1)
+                                                       for i in range(TECH_TEXT_LINES)),
+    ])
     for folder, body in (("simp_chinese", chinese), ("english", english)):
         path = os.path.join(mod_dir, "localisation", folder, "zz_tooltip_stress_l_%s.yml" % folder)
         os.makedirs(os.path.dirname(path), exist_ok=True)
         # 游戏的本地化文件必须是 UTF-8 **带 BOM**，否则整份文件不加载
         open(path, "w", encoding="utf-8-sig", newline="\n").write("\n".join(body) + "\n")
+
+
+def write_stress_tech(mod_dir):
+    """开局就能研的测试科技：解锁说明是一条 150 行的长文本，tooltip 一屏肯定装不下。"""
+    folder = os.path.join(mod_dir, "common", "technology")
+    os.makedirs(folder, exist_ok=True)
+    path = os.path.join(folder, "zz_tooltip_stress_tech.txt")
+    text = """# tooltip_fit 压测科技：开局就在科研候选里，hover 它 -> 一屏装不下的长 tooltip
+# 想让它开局直接送（那样就没候选可以 hover 了）：把 start_tech = yes 取消注释
+zzp_tooltip_tech = {
+\tarea = physics
+	tier = 1
+\tcost = 50
+\tcategory = { computing }
+\t# start_tech = yes
+\tpotential = { always = yes }
+\tweight_modifier = { factor = 1000 }
+
+\tprereqfor_desc = {
+\t\tcustom = {
+\t\t\ttitle = "zzp_tooltip_tech_title"
+\t\t\tdesc = "zzp_tooltip_tech_longdesc"
+\t\t}
+\t}
+}
+"""
+    open(path, "w", encoding="utf-8", newline="\n").write(text)
 
 
 def main():
@@ -230,11 +273,13 @@ def main():
     tags = tag_keys(mod_dir)
     line_count = write_static_modifier(mod_dir, tags)
     write_events(mod_dir)
+    write_stress_tech(mod_dir)
     write_localisation(mod_dir, line_count, tags)
 
     print("EX_colossus ship_modifier：%d 条" % ship_count)
     print("zzp_tooltip_stress：%d 个 tag × 3 = %d 行" % (len(tags), line_count))
     print("事件：zzp_tooltip.1 / .2")
+    print("压测科技：zzp_tooltip_tech（解锁说明 %d 行，开局就能研）" % TECH_TEXT_LINES)
     return 0
 
 
