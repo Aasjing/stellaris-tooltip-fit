@@ -165,6 +165,32 @@ def main():
         if caller not in {h[0] for h in HOSTS}:
             plan.problems.append("排版函数还被 0x%X 调用（0x%X），不在名单里" % (caller, site))
 
+    # ---- 全局：所有 [reg + reg*4 + 0x15C] 读/写数组 B 的地方都要跟着改 ----
+    # 排版函数自己 2 处（上面已改），另有 6 处在 helper 里：0x1E255F0 写、0x1E256E0 读、
+    # 0x2174DCE 字形消费方 4 处。漏掉它们 -> 文本读到空档 -> 文字消失/错乱
+    s0 = [s for s in sections if s["name"] == ".text"][0]
+    start, stop = s0["rptr"], s0["rptr"] + s0["rsize"] - 4
+    needle = struct.pack("<I", ARRAY_B)
+    extra_b = 0
+    index = start
+    while True:
+        index = data.find(needle, index, stop)
+        if index < 0:
+            break
+        if index - 2 >= start:
+            modrm, sib = data[index - 2], data[index - 1]
+            if (modrm & 0xC0) == 0x80 and (modrm & 0x07) == 0x04 and (sib & 0xC0) == 0x80:
+                rva = s0["va"] + (index - start)
+                original = data[index:index + 4]
+                if original != struct.pack("<I", new_b):
+                    plan.patches.append([rva, original, struct.pack("<i", new_b),
+                                         "全局索引 0x15C -> 新 B", 3])
+                    extra_b += 1
+        index += 1
+    print("全局 [reg+reg*4+0x15C] 补丁 %d 处（应为 8）" % extra_b)
+    if extra_b != 8:
+        plan.problems.append("全局索引 0x15C 的处数是 %d，不是预期的 8（布局可能变了）" % extra_b)
+
     # ---- 每个宿主 ----
     for host, frame, base_rsp, rbp_off, spills in HOSTS:
         insns = plan.insns(host)
@@ -230,7 +256,8 @@ def main():
                             "宿主 0x%X [rbp+0x%X] 落在结构体后面：放大后会被覆盖，需要先搬走" % (host, disp))
 
     print("\n=== 静态补丁 %d 处 ===" % len(plan.patches))
-    for rva, original, new, what in sorted(plan.patches):
+    for entry in sorted(plan.patches):
+        rva, original, new, what = entry[0], entry[1], entry[2], entry[3]
         print("  0x%-7X %-12s -> %-12s %s" % (rva, original.hex(), new.hex(), what))
     print("\n上限切换点：0x%X（0x%02X <-> 0x%02X，由 DLL 按调用者临时切换）"
           % (cap_site or 0, OLD_CAP, cap))
@@ -267,7 +294,8 @@ def main():
             "  std::uint8_t original[4];", "  std::uint8_t patched[4];",
             "  std::uint8_t size;", "  const char* what;", "};", "",
             "constexpr BytePatch kLineCapPatches[] = {"]
-    for rva, original, new, what in sorted(plan.patches):
+    for entry in sorted(plan.patches):
+        rva, original, new, what = entry[0], entry[1], entry[2], entry[3]
         if len(original) > 4:
             print("补丁超过 4 字节：0x%X" % rva)
             return 1
