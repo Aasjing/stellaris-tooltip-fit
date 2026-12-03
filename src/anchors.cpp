@@ -397,7 +397,26 @@ void* create_detour(void* manager, void* gui_object, const void* key, void* conc
 using HandleInputFn = void (*)(void*);
 HandleInputFn g_handle_input_original = nullptr;
 
+// 先把「这格滚轮归我们」这个标记打上，再让游戏处理：镜头更新可能排在我们前面，
+// 事后置位就来不及了（实测 Ctrl+滚轮仍然缩放界面就是这个原因）
+void mark_wheel_taken() {
+  if (!g_config.wheel_consume || g_fitted.window == nullptr) return;
+  if (!modifier_held()) return;
+  const auto* base = reinterpret_cast<unsigned char*>(static_cast<std::uintptr_t>(runtime_base()));
+  const auto* idler = *reinterpret_cast<unsigned char* const*>(base + g_idler_rva);
+  if (idler == nullptr) return;
+  auto* event = *reinterpret_cast<unsigned char**>(const_cast<unsigned char*>(idler) + 0x128);
+  for (int guard = 0; event != nullptr && guard < 256; ++guard) {
+    if (*reinterpret_cast<int*>(event + ev::kType) == 0 &&
+        *reinterpret_cast<int*>(event + ev::kMouseButton) == 6) {
+      *reinterpret_cast<unsigned char*>(event + ev::kTaken) = 1;
+    }
+    event = *reinterpret_cast<unsigned char**>(event + ev::kNext);
+  }
+}
+
 void handle_input_detour(void* manager) {
+  mark_wheel_taken();
   if (g_handle_input_original != nullptr) g_handle_input_original(manager);
   // 头几帧摸一下屏幕尺寸：这时游戏已经起来了，日志里能确认那条链读得对不对
   static long warmup = 0;
