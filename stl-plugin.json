@@ -1,0 +1,26 @@
+{
+  "schema": 2,
+  "id": "tooltip-fit",
+  "name": "Tooltip Fit",
+  "version": "0.1.0",
+  "description": "Keeps Stellaris tooltips on screen: when the text is taller than the screen it is clipped to the screen height and scrolled with the mouse wheel.",
+  "dll": "tooltip_fit.dll",
+  "game": {
+    "exe_timestamps": [
+      "0x6B07CC2B"
+    ]
+  },
+  "load": {
+    "wait": "window",
+    "delay_ms": 0
+  },
+  "config": [
+    {
+      "file": "tooltip_fit.ini",
+      "default": "defaults/tooltip_fit.ini",
+      "title": "Tooltip Fit",
+      "substitute": true
+    }
+  ],
+  "homepage": ""
+}

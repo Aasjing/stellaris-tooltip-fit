@@ -1,0 +1,15 @@
+# 构建产物
+build-mingw/
+dist/
+*.dll
+*.o
+*.obj
+
+# 运行期状态（每台机器不同；config/ 由 launcher 从 defaults/ 生成）
+logs/
+/config/
+/tooltip_fit.ini
+
+# Python 缓存
+__pycache__/
+*.pyc
