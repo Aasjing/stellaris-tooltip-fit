@@ -95,6 +95,7 @@ struct Config {
   bool log_all = false;     // yes = 每个 tooltip 都记一行（诊断用）
   bool resize_box = true;   // 压高度后把外框也缩到同样高（不缩的话背景会画到屏幕外）
   bool lift_height_cap = true;  // 排布前把文字框高度上限放开，让引擎把整段文本排完再压
+  int overflow_probe = 3;   // 实验用：允许滚过“内容高度”的倍数，>1 时能看出后面还有没有字
 };
 const Config& config();
 
