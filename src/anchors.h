@@ -18,7 +18,6 @@ struct AnchorsRva {
 
   // 以下不 hook，只用来在日志/工具里交叉核对
   std::uint32_t text_box_set_max_height = 0x1DCB7C0;  // CInstantTextBox::SetMaxHeight(box, h)
-  std::uint32_t text_box_change_string = 0x1DCC180;   // CInstantTextBox::ChangeString(box, CString&&)
   std::uint32_t text_render = 0x1E49954;              // CInstantTextObject::Render
   std::uint32_t global_current_idler_fallback = 0x334D1C8;  // g_CurrentIdler（优先从 Update 序言里读）
 };
@@ -94,8 +93,6 @@ struct Config {
   int screen_height = 0;    // 0 = 自动检测；否则用这个值（gui 坐标）
   bool log_all = false;     // yes = 每个 tooltip 都记一行（诊断用）
   bool resize_box = true;   // 压高度后把外框也缩到同样高（不缩的话背景会画到屏幕外）
-  bool lift_height_cap = true;  // 排布前把文字框高度上限放开，让引擎把整段文本排完再压
-  int overflow_probe = 3;   // 实验用：允许滚过“内容高度”的倍数，>1 时能看出后面还有没有字
 };
 const Config& config();
 

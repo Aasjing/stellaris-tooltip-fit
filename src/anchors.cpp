@@ -95,9 +95,6 @@ void load_config(const std::wstring& dir) {
   g_config.dry_run = bool_of("dry_run", g_config.dry_run);
   g_config.log_all = bool_of("log_all", g_config.log_all);
   g_config.resize_box = bool_of("resize_box", g_config.resize_box);
-  g_config.lift_height_cap = bool_of("lift_height_cap", g_config.lift_height_cap);
-  g_config.overflow_probe = int_of("overflow_probe", g_config.overflow_probe);
-  if (g_config.overflow_probe < 1) g_config.overflow_probe = 1;
   g_config.margin = int_of("margin", g_config.margin);
   g_config.min_view_height = int_of("min_view_height", g_config.min_view_height);
   g_config.wheel_step = int_of("wheel_step", g_config.wheel_step);
@@ -110,8 +107,6 @@ void load_config(const std::wstring& dir) {
            "resize_box=%d",
            g_config.enabled ? 1 : 0, g_config.dry_run ? 1 : 0, g_config.margin, g_config.min_view_height,
            g_config.wheel_step, g_config.screen_height, g_config.log_all ? 1 : 0, g_config.resize_box ? 1 : 0);
-  log_info("config: lift_height_cap=%d overflow_probe=%d", g_config.lift_height_cap ? 1 : 0,
-           g_config.overflow_probe);
 }
 
 // ---------- 屏幕尺寸 ----------
@@ -222,56 +217,20 @@ bool region_readable(const void* address, std::size_t size) {
   return start + size <= end;
 }
 
-// 直接 hexdump + 尾串，别猜布局了（每次读之前都 VirtualQuery 校验，读不到就不读）
-void probe_tooltip_text(unsigned char* object) {
-  const auto* raw = object + 0x140;
-  if (!region_readable(raw, 0x48)) return;
-  char hex[3 * 0x48 + 1] = {0};
-  for (std::size_t i = 0; i < 0x48; ++i) {
-    std::snprintf(hex + i * 3, 4, "%02X ", raw[i]);
+// 读 tooltip 原文（布局：buf@+0x168 / size@+0x178 / cap@+0x180，MSVC std::string；hexdump 核对过）。
+// 只用来打日志，读之前 VirtualQuery 校验，读不到就不读。
+void log_tooltip_text(unsigned char* object) {
+  const auto length = *reinterpret_cast<std::size_t*>(object + 0x178);
+  const auto capacity = *reinterpret_cast<std::size_t*>(object + 0x180);
+  if (length == 0 || length >= (1u << 20) || capacity < length) return;
+  const char* buffer = capacity > 15 ? *reinterpret_cast<const char**>(object + 0x168)
+                                     : reinterpret_cast<const char*>(object + 0x168);
+  if (!region_readable(buffer, length)) return;
+  std::size_t lines = 1;
+  for (std::size_t i = 0; i < length; ++i) {
+    if (buffer[i] == 10) ++lines;
   }
-  log_info("PROBE obj+0x140..0x188: %s", hex);
-
-  // 每个候选：(buffer 位置, size 位置, capacity 位置)，按 MSVC std::string 的 buf/size/cap
-  struct Candidate {
-    std::size_t buffer;
-    std::size_t size;
-    std::size_t capacity;
-  };
-  const Candidate candidates[] = {{0x158, 0x168, 0x170}, {0x150, 0x160, 0x168}, {0x160, 0x170, 0x178}};
-  for (const Candidate& candidate : candidates) {
-    const auto length = *reinterpret_cast<std::size_t*>(object + candidate.size);
-    const auto capacity = *reinterpret_cast<std::size_t*>(object + candidate.capacity);
-    if (length < 16 || length > (1u << 20) || capacity < length || capacity > (1u << 21)) continue;
-    const char* buffer = capacity > 15 ? *reinterpret_cast<const char**>(object + candidate.buffer)
-                                       : reinterpret_cast<const char*>(object + candidate.buffer);
-    if (!region_readable(buffer, length)) continue;
-    std::size_t lines = 0;
-    std::size_t printable = 0;
-    for (std::size_t i = 0; i < length; ++i) {
-      if (buffer[i] == 10) ++lines;
-      const auto c = static_cast<unsigned char>(buffer[i]);
-      if (c >= 0x20 || c == 10 || c >= 0x80) ++printable;
-    }
-    if (printable * 10 < length * 9) continue;  // 九成以上得是可打印字符
-    char tail[49] = {0};
-    const std::size_t tail_start = length > 40 ? length - 40 : 0;
-    std::size_t out = 0;
-    for (std::size_t i = tail_start; i < length && out + 4 < sizeof(tail); ++i) {
-      const auto c = static_cast<unsigned char>(buffer[i]);
-      if (c == 10) {
-        tail[out++] = '|';
-      } else if (c < 0x20) {
-        tail[out++] = '.';
-      } else {
-        tail[out++] = static_cast<char>(c);
-      }
-    }
-    log_info("PROBE 候选 buf=+0x%X size=%zu cap=%zu：%zu 行，尾部「%s」",
-             static_cast<unsigned>(candidate.buffer), length, capacity, lines, tail);
-    return;
-  }
-  log_info("PROBE 没有候选通过校验");
+  log_info("TOOLTIP 原文 %zu 字节 / %zu 行", length, lines);
 }
 
 void fit_window(void* window) {
@@ -310,38 +269,7 @@ void fit_window(void* window) {
   if (clamped <= 20) {
     log_info("TOOLTIP #%ld 超出屏幕：文字 %d、可用 %d（屏 %dx%d）-> 压到 %d，藏起 %d px%s", n, content_height,
              available, screen_w, screen_h, view_height, hidden, g_config.dry_run ? "（dry_run，不改）" : "");
-    if (clamped <= 3) probe_tooltip_text(text_object);
-    {
-      const auto length = *reinterpret_cast<std::size_t*>(text_object + 0x178);
-      const auto capacity = *reinterpret_cast<std::size_t*>(text_object + 0x180);
-      const char* buffer = capacity > 15 ? *reinterpret_cast<const char**>(text_object + 0x168)
-                                         : reinterpret_cast<const char*>(text_object + 0x168);
-      if (length < (1u << 20) && capacity >= length && region_readable(buffer, length)) {
-        std::size_t lines = 1;
-        for (std::size_t i = 0; i < length; ++i) {
-          if (buffer[i] == 10) ++lines;
-        }
-        log_info("TOOLTIP 原文 %zu 字节 / %zu 行；滚动上限按 content-view 放宽到 %dx", length, lines,
-                 g_config.overflow_probe);
-      }
-    }
-    if (clamped <= 2) {
-      // 把字体测量函数的地址打出来，好去 exe 里找那 70 行的天花板
-      const auto* font = *reinterpret_cast<unsigned char* const*>(text_object + text::kFont);
-      const std::uint64_t base = runtime_base();
-      if (font != nullptr) {
-        auto* vtable = *reinterpret_cast<void***>(const_cast<unsigned char*>(font));
-        if (vtable != nullptr) {
-          const auto rva_of = [base](void* address) {
-            return address == nullptr ? static_cast<unsigned long long>(0)
-                                      : static_cast<unsigned long long>(reinterpret_cast<std::uintptr_t>(address) - base);
-          };
-          log_info("PROBE 字体测量 vtable[0x78]=+0x%llX  vtable[0x88]=+0x%llX  textobj+0x1e0=%p +0x1f0=%p",
-                   rva_of(vtable[0x78 / 8]), rva_of(vtable[0x88 / 8]),
-                   *reinterpret_cast<void**>(text_object + 0x1e0), *reinterpret_cast<void**>(text_object + 0x1f0));
-        }
-      }
-    }
+    if (clamped <= 5) log_tooltip_text(text_object);
   }
 
   reset_fit();
@@ -349,7 +277,7 @@ void fit_window(void* window) {
   g_fitted.text_object = text_object;
   g_fitted.content_height = content_height;
   g_fitted.view_height = view_height;
-  g_fitted.max_scroll = (content_height - view_height) * g_config.overflow_probe;
+  g_fitted.max_scroll = content_height - view_height;
   g_fitted.scroll = 0;
   if (g_config.dry_run) return;
 
@@ -445,31 +373,6 @@ void* create_detour(void* manager, void* gui_object, const void* key, void* conc
       g_create_original != nullptr ? g_create_original(manager, gui_object, key, concept_type, text, extra) : nullptr;
   if (g_config.enabled) fit_window(window);
   return window;
-}
-
-// 放开高度上限时用的值（比任何真实文本都大）
-constexpr int kNoHeightCap = 100000;
-
-// void CInstantTextBox::ChangeString(box, CString&&)
-using ChangeStringFn = void (*)(void*, const void*);
-ChangeStringFn g_change_string_original = nullptr;
-std::uintptr_t g_create_begin = 0;
-std::uintptr_t g_create_end = 0;
-volatile long g_lifted = 0;
-
-void change_string_detour(void* box, const void* string) {
-  const auto caller = reinterpret_cast<std::uintptr_t>(__builtin_return_address(0));
-  if (g_config.lift_height_cap && g_config.enabled && box != nullptr && caller >= g_create_begin &&
-      caller < g_create_end) {
-    // 只有 CreateTooltipWindow 里那次（tooltip 的文字框）才动；别的文本框一律不碰
-    auto* object = *reinterpret_cast<unsigned char**>(static_cast<unsigned char*>(box) + box::kTextObject);
-    if (object != nullptr) {
-      *reinterpret_cast<int*>(static_cast<unsigned char*>(box) + box::kMaxHeight) = kNoHeightCap;
-      *reinterpret_cast<int*>(object + text::kMaxHeight) = kNoHeightCap;
-      if (InterlockedIncrement(&g_lifted) <= 5) log_info("TOOLTIP 排布前已放开高度上限（%d）", kNoHeightCap);
-    }
-  }
-  if (g_change_string_original != nullptr) g_change_string_original(box, string);
 }
 
 // void HandleInput(manager)
@@ -588,21 +491,6 @@ bool install_probes() {
   }
   log_info("hook HandleInput 已装（0x%X）", kAnchors.handle_input);
 
-  if (g_config.lift_height_cap) {
-    const std::uint64_t change_string = base + kAnchors.text_box_change_string;
-    if (!executable_at(change_string)) {
-      log_warn("ChangeString 0x%X 不可执行，跳过放开高度上限", kAnchors.text_box_change_string);
-    } else {
-      g_create_begin = static_cast<std::uintptr_t>(create);
-      g_create_end = g_create_begin + 0x6D2;  // CreateTooltipWindow 的长度（locate.py 里能重新量）
-      if (hooks_install(change_string, reinterpret_cast<void*>(&change_string_detour),
-                        reinterpret_cast<void**>(&g_change_string_original)) != HookStatus::Ok) {
-        log_warn("hook ChangeString 失败（不放开上限，其余照旧）");
-      } else {
-        log_info("hook ChangeString 已装（0x%X），只在 CreateTooltipWindow 里那次生效", kAnchors.text_box_change_string);
-      }
-    }
-  }
   return true;
 }
 
