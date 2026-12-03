@@ -92,6 +92,7 @@ struct Config {
   int wheel_step = 60;      // 滚一格滚多少像素
   int screen_height = 0;    // 0 = 自动检测；否则用这个值（gui 坐标）
   bool log_all = false;     // yes = 每个 tooltip 都记一行（诊断用）
+  bool resize_box = true;   // 压高度后把外框也缩到同样高（不缩的话背景会画到屏幕外）
 };
 const Config& config();
 

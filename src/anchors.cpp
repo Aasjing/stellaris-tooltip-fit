@@ -93,6 +93,7 @@ void load_config(const std::wstring& dir) {
   g_config.enabled = bool_of("enabled", g_config.enabled);
   g_config.dry_run = bool_of("dry_run", g_config.dry_run);
   g_config.log_all = bool_of("log_all", g_config.log_all);
+  g_config.resize_box = bool_of("resize_box", g_config.resize_box);
   g_config.margin = int_of("margin", g_config.margin);
   g_config.min_view_height = int_of("min_view_height", g_config.min_view_height);
   g_config.wheel_step = int_of("wheel_step", g_config.wheel_step);
@@ -101,9 +102,10 @@ void load_config(const std::wstring& dir) {
   if (g_config.min_view_height < 40) g_config.min_view_height = 40;
   if (g_config.wheel_step <= 0) g_config.wheel_step = 60;
 
-  log_info("config: enabled=%d dry_run=%d margin=%d min_view_height=%d wheel_step=%d screen_height=%d log_all=%d",
+  log_info("config: enabled=%d dry_run=%d margin=%d min_view_height=%d wheel_step=%d screen_height=%d log_all=%d "
+           "resize_box=%d",
            g_config.enabled ? 1 : 0, g_config.dry_run ? 1 : 0, g_config.margin, g_config.min_view_height,
-           g_config.wheel_step, g_config.screen_height, g_config.log_all ? 1 : 0);
+           g_config.wheel_step, g_config.screen_height, g_config.log_all ? 1 : 0, g_config.resize_box ? 1 : 0);
 }
 
 // ---------- 屏幕尺寸 ----------
@@ -168,6 +170,37 @@ void apply_scroll() {
       -static_cast<float>(g_fitted.scroll);
 }
 
+// 外框（CContainerWindow）尺寸：虚表槽 0x130 是 GetSize、0x138 是 SetSize(this, CVector2 const&, bool)，
+// 两个槽都是从工具提示自己的代码里读出来的（CalcTooltipPositionAndSetOffset / Show）
+struct BoxSize {
+  int w;
+  int h;
+};
+
+bool container_size(void* container, BoxSize& out) {
+  if (container == nullptr) return false;
+  auto* vtable = *reinterpret_cast<void***>(container);
+  if (vtable == nullptr || vtable[vtable::kGetSize / 8] == nullptr) return false;
+  using GetSizeFn = const void* (*)(void*, void*);
+  auto get_size = reinterpret_cast<GetSizeFn>(vtable[vtable::kGetSize / 8]);
+  BoxSize size{0, 0};
+  const auto* got = static_cast<const BoxSize*>(get_size(container, &size));
+  if (got == nullptr) return false;
+  out = *got;
+  return true;
+}
+
+bool container_resize(void* container, int width, int height) {
+  if (container == nullptr) return false;
+  auto* vtable = *reinterpret_cast<void***>(container);
+  if (vtable == nullptr || vtable[vtable::kSetSize / 8] == nullptr) return false;
+  using SetSizeFn = void (*)(void*, const void*, char);
+  auto set_size = reinterpret_cast<SetSizeFn>(vtable[vtable::kSetSize / 8]);
+  BoxSize size{width, height};
+  set_size(container, &size, 1);
+  return true;
+}
+
 void fit_window(void* window) {
   const long n = InterlockedIncrement(&g_created);
   if (window == nullptr) return;
@@ -218,6 +251,21 @@ void fit_window(void* window) {
   *reinterpret_cast<int*>(text_object + text::kMaxHeight) = view_height;
   *reinterpret_cast<unsigned char*>(text_object + text::kClip) = 1;
   apply_scroll();
+
+  // 外框也要缩：不然背景按原高度画，照样漏到屏幕外
+  auto* container = *reinterpret_cast<void**>(win + win::kContainer);
+  BoxSize before{0, 0};
+  const bool got_before = container_size(container, before);
+  bool resized = false;
+  if (g_config.resize_box && got_before && before.w > 0) {
+    resized = container_resize(container, before.w, view_height + pad_y);
+  }
+  if (clamped <= 20) {
+    BoxSize after{0, 0};
+    const bool got_after = resized && container_size(container, after);
+    log_info("TOOLTIP 外框：%dx%d -> %dx%d（%s）", before.w, before.h, got_after ? after.w : -1,
+             got_after ? after.h : -1, resized ? "已缩" : "没缩");
+  }
 }
 
 // ---------- 滚轮 ----------
