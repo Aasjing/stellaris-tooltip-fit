@@ -17,7 +17,7 @@ BUILD = os.path.join(PLUGIN_DIR, "build-mingw")
 OBJ = os.path.join(BUILD, "objhook")
 DIST = os.path.join(PLUGIN_DIR, "dist")
 DLL = os.path.join(PLUGIN_DIR, "tooltip_fit.dll")
-SOURCES = ["dllmain.cpp", "plugin.cpp", "anchors.cpp", "log.cpp", "util.cpp", "hook_minhook.cpp"]
+SOURCES = ["dllmain.cpp", "plugin.cpp", "anchors.cpp", "log.cpp", "util.cpp", "hook_minhook.cpp", "line_cap.cpp"]
 
 GXX_CANDIDATES = [
     os.environ.get("CXX", ""),

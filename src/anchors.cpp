@@ -95,6 +95,7 @@ void load_config(const std::wstring& dir) {
   g_config.dry_run = bool_of("dry_run", g_config.dry_run);
   g_config.log_all = bool_of("log_all", g_config.log_all);
   g_config.resize_box = bool_of("resize_box", g_config.resize_box);
+  g_config.line_cap = int_of("line_cap", g_config.line_cap);
   g_config.margin = int_of("margin", g_config.margin);
   g_config.min_view_height = int_of("min_view_height", g_config.min_view_height);
   g_config.wheel_step = int_of("wheel_step", g_config.wheel_step);
@@ -107,6 +108,7 @@ void load_config(const std::wstring& dir) {
            "resize_box=%d",
            g_config.enabled ? 1 : 0, g_config.dry_run ? 1 : 0, g_config.margin, g_config.min_view_height,
            g_config.wheel_step, g_config.screen_height, g_config.log_all ? 1 : 0, g_config.resize_box ? 1 : 0);
+  log_info("config: line_cap=%d", g_config.line_cap);
 }
 
 // ---------- 屏幕尺寸 ----------
@@ -491,6 +493,7 @@ bool install_probes() {
   }
   log_info("hook HandleInput 已装（0x%X）", kAnchors.handle_input);
 
+  line_cap_install();
   return true;
 }
 
