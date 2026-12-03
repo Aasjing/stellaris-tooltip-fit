@@ -201,6 +201,63 @@ bool container_resize(void* container, int width, int height) {
   return true;
 }
 
+
+// ---------- 诊断：tooltip 原文到底多长 ----------
+// 之前直接按猜的 std::string 偏移读，拿到假指针就崩了；这里先 VirtualQuery 确认整段可读再解引用。
+
+bool region_readable(const void* address, std::size_t size) {
+  if (address == nullptr || size == 0) return false;
+  MEMORY_BASIC_INFORMATION info;
+  if (VirtualQuery(address, &info, sizeof(info)) == 0) return false;
+  if (info.State != MEM_COMMIT) return false;
+  if ((info.Protect & (PAGE_NOACCESS | PAGE_GUARD)) != 0) return false;
+  const auto* start = static_cast<const char*>(address);
+  const auto* end = static_cast<const char*>(info.BaseAddress) + info.RegionSize;
+  return start + size <= end;
+}
+
+struct TextProbe {
+  std::size_t bytes = 0;
+  std::size_t lines = 0;
+  bool ok = false;
+};
+
+// 两种 std::string 布局都试一遍，能通过校验的那个就是真身
+TextProbe probe_tooltip_text(unsigned char* object) {
+  struct Candidate {
+    std::size_t buffer;  // 内联缓冲/指针所在
+    std::size_t size;    // 长度
+    std::size_t capacity;
+    bool pointer;        // true = buffer 处放的是堆指针
+  };
+  const Candidate candidates[] = {
+      {0x158, 0x168, 0x170, false},  // MSVC：buf16 / size / cap
+      {0x150, 0x160, 0x168, false},  // MSVC：另一处
+      {0x150, 0x158, 0x160, true},   // libstdc++：ptr / size / buf
+  };
+  for (const Candidate& candidate : candidates) {
+    const auto size = *reinterpret_cast<std::size_t*>(object + candidate.size);
+    if (size < 8 || size > (1u << 20)) continue;
+    const char* buffer = candidate.pointer ? *reinterpret_cast<const char**>(object + candidate.buffer)
+                                           : reinterpret_cast<const char*>(object + candidate.buffer);
+    if (!region_readable(buffer, size + 1)) continue;
+    // 开头 8 字节得是可读文本（没有 0 字节），否则当它不是字符串
+    bool looks_like_text = true;
+    for (std::size_t i = 0; i < 8 && i < size; ++i) {
+      if (buffer[i] == 0) looks_like_text = false;
+    }
+    if (!looks_like_text) continue;
+    TextProbe probe;
+    probe.bytes = size;
+    for (std::size_t i = 0; i < size; ++i) {
+      if (buffer[i] == 10) ++probe.lines;
+    }
+    probe.ok = true;
+    return probe;
+  }
+  return TextProbe{};
+}
+
 void fit_window(void* window) {
   const long n = InterlockedIncrement(&g_created);
   if (window == nullptr) return;
@@ -235,8 +292,13 @@ void fit_window(void* window) {
 
   const long clamped = InterlockedIncrement(&g_clamped);
   if (clamped <= 20) {
+    const TextProbe probe = probe_tooltip_text(text_object);
     log_info("TOOLTIP #%ld 超出屏幕：文字 %d、可用 %d（屏 %dx%d）-> 压到 %d，藏起 %d px%s", n, content_height,
              available, screen_w, screen_h, view_height, hidden, g_config.dry_run ? "（dry_run，不改）" : "");
+    if (probe.ok) {
+      log_info("TOOLTIP 原文：%zu 字节 / %zu 行（%s）", probe.bytes, probe.lines,
+               probe.lines > 100 ? "文本是全的，高度被掐" : "文本本身就这么长");
+    }
   }
 
   reset_fit();
