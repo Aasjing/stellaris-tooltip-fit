@@ -79,6 +79,7 @@ constexpr std::size_t kType = 0xD8;      // 0 = 鼠标，1 = 键盘
 constexpr std::size_t kNext = 0xE8;      // 链表 next
 constexpr std::size_t kMouseButton = 0x3C;  // 6 = 滚轮
 constexpr std::size_t kMouseWheel = 0x54;   // float，滚轮增量
+constexpr std::size_t kTaken = 0xDC;        // byte，1 = 这个事件已被消费（CInputEvent::Take）
 }  // namespace ev
 
 const AnchorsRva& anchors();
@@ -92,6 +93,8 @@ struct Config {
   int wheel_step = 60;      // 滚一格滚多少像素
   int screen_height = 0;    // 0 = 自动检测；否则用这个值（gui 坐标）
   bool log_all = false;     // yes = 每个 tooltip 都记一行（诊断用）
+  bool wheel_consume = true;  // 滚超长 tooltip 时把这个滚轮事件吞掉（避免同时缩放镜头）
+  int wheel_modifier = 0;     // 0=不用组合键 1=按住 Ctrl 2=Shift 3=Alt 才滚 tooltip
   bool resize_box = true;   // 压高度后把外框也缩到同样高（不缩的话背景会画到屏幕外）
 };
 const Config& config();

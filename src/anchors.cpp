@@ -94,6 +94,8 @@ void load_config(const std::wstring& dir) {
   g_config.enabled = bool_of("enabled", g_config.enabled);
   g_config.dry_run = bool_of("dry_run", g_config.dry_run);
   g_config.log_all = bool_of("log_all", g_config.log_all);
+  g_config.wheel_consume = bool_of("wheel_consume", g_config.wheel_consume);
+  g_config.wheel_modifier = int_of("wheel_modifier", g_config.wheel_modifier);
   g_config.resize_box = bool_of("resize_box", g_config.resize_box);
   g_config.margin = int_of("margin", g_config.margin);
   g_config.min_view_height = int_of("min_view_height", g_config.min_view_height);
@@ -104,9 +106,10 @@ void load_config(const std::wstring& dir) {
   if (g_config.wheel_step <= 0) g_config.wheel_step = 60;
 
   log_info("config: enabled=%d dry_run=%d margin=%d min_view_height=%d wheel_step=%d screen_height=%d log_all=%d "
-           "resize_box=%d",
+           "resize_box=%d wheel_consume=%d wheel_modifier=%d",
            g_config.enabled ? 1 : 0, g_config.dry_run ? 1 : 0, g_config.margin, g_config.min_view_height,
-           g_config.wheel_step, g_config.screen_height, g_config.log_all ? 1 : 0, g_config.resize_box ? 1 : 0);
+           g_config.wheel_step, g_config.screen_height, g_config.log_all ? 1 : 0, g_config.resize_box ? 1 : 0,
+           g_config.wheel_consume ? 1 : 0, g_config.wheel_modifier);
 }
 
 // ---------- 屏幕尺寸 ----------
@@ -321,7 +324,18 @@ void scroll_by(int delta) {
   }
 }
 
+// 组合键是否按着（直接问系统，不碰游戏输入）
+bool modifier_held() {
+  const int key = g_config.wheel_modifier == 1 ? VK_CONTROL
+                  : g_config.wheel_modifier == 2 ? VK_SHIFT
+                  : g_config.wheel_modifier == 3 ? VK_MENU
+                                                 : 0;
+  if (key == 0) return true;
+  return (GetAsyncKeyState(key) & 0x8000) != 0;
+}
+
 void poll_wheel(void* manager) {
+  if (!modifier_held()) return;
   if (!g_config.enabled || g_fitted.window == nullptr || manager == nullptr) return;
 
   // 先确认被压过的那个窗口还是栈顶（窗口是一hover一new，销毁后指针就废了）
@@ -354,7 +368,11 @@ void poll_wheel(void* manager) {
     if (*reinterpret_cast<int*>(event + ev::kType) == 0 &&
         *reinterpret_cast<int*>(event + ev::kMouseButton) == 6) {
       const float wheel = *reinterpret_cast<float*>(event + ev::kMouseWheel);
-      if (wheel != 0.0f) scroll_by(static_cast<int>(-wheel * static_cast<float>(step)));
+      if (wheel != 0.0f) {
+        scroll_by(static_cast<int>(-wheel * static_cast<float>(step)));
+        // 吞掉这个滚轮事件：不然同一格滚轮还会去缩放镜头
+        if (g_config.wheel_consume) *reinterpret_cast<unsigned char*>(event + ev::kTaken) = 1;
+      }
     }
     event = *reinterpret_cast<unsigned char**>(event + ev::kNext);
   }
