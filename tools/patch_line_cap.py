@@ -165,9 +165,11 @@ def main():
         if caller not in {h[0] for h in HOSTS}:
             plan.problems.append("排版函数还被 0x%X 调用（0x%X），不在名单里" % (caller, site))
 
-    # ---- 全局：所有 [reg + reg*4 + 0x15C] 读/写数组 B 的地方都要跟着改 ----
-    # 排版函数自己 2 处（上面已改），另有 6 处在 helper 里：0x1E255F0 写、0x1E256E0 读、
-    # 0x2174DCE 字形消费方 4 处。漏掉它们 -> 文本读到空档 -> 文字消失/错乱
+    # ---- 布局簇内的数组 B 引用（只认 0x1E25450..0x1E26600 这一段）----
+    # 这里的函数都是排版函数自己或它直接调用的 helper，结构体指针明确。
+    # 注意：0x2174DCE / 0x1E2AC3C 是父函数的冷块、没有调用者，它们的 r8/rcx 是别的指针，
+    # 不能按 0x15C 去改（上一轮就踩了这个坑：文本错乱的另一个来源）。
+    CLUSTER_LO, CLUSTER_HI = 0x1E25450, 0x1E26600
     s0 = [s for s in sections if s["name"] == ".text"][0]
     start, stop = s0["rptr"], s0["rptr"] + s0["rsize"] - 4
     needle = struct.pack("<I", ARRAY_B)
@@ -177,19 +179,28 @@ def main():
         index = data.find(needle, index, stop)
         if index < 0:
             break
-        if index - 2 >= start:
+        rva = s0["va"] + (index - start)
+        st, _en = pdata.function(rva)
+        if st is not None and CLUSTER_LO <= st < CLUSTER_HI:
             modrm, sib = data[index - 2], data[index - 1]
             if (modrm & 0xC0) == 0x80 and (modrm & 0x07) == 0x04 and (sib & 0xC0) == 0x80:
-                rva = s0["va"] + (index - start)
                 original = data[index:index + 4]
                 if original != struct.pack("<I", new_b):
-                    plan.patches.append([rva, original, struct.pack("<i", new_b),
-                                         "全局索引 0x15C -> 新 B", 3])
+                    plan.patches.append([rva, original, struct.pack("<i", new_b), "簇内索引 B 基址", 3])
                     extra_b += 1
         index += 1
-    print("全局 [reg+reg*4+0x15C] 补丁 %d 处（应为 8）" % extra_b)
-    if extra_b != 8:
-        plan.problems.append("全局索引 0x15C 的处数是 %d，不是预期的 8（布局可能变了）" % extra_b)
+    print("布局簇内 [reg+reg*4+0x15C] 补丁 %d 处（应为 4：排版函数 2 + helper 2）" % extra_b)
+    if extra_b != 4:
+        plan.problems.append("簇内索引 B 的处数是 %d，不是预期的 4" % extra_b)
+
+    # B[1] 的固定偏移读法（lea rax,[rcx+0x160]，SIB 扫描抓不到）
+    b1_site = 0x1E25704 + 3   # lea rax,[rcx+0x160] 的 disp32 字段
+    off_b1 = fui.rva_to_off(sections, b1_site)
+    original = data[off_b1:off_b1 + 4]
+    if original != struct.pack("<I", 0x160):
+        plan.problems.append("B[1] 的 lea 原始字节不是 0x160（实际 %s）" % original.hex())
+    else:
+        plan.patches.append([b1_site, original, struct.pack("<i", new_b + 4), "簇内 B[1] 固定偏移", 3])
 
     # ---- 每个宿主 ----
     for host, frame, base_rsp, rbp_off, spills in HOSTS:
