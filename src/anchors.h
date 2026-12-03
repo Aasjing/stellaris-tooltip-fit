@@ -19,6 +19,7 @@ struct AnchorsRva {
   // 以下不 hook，只用来在日志/工具里交叉核对
   std::uint32_t text_box_set_max_height = 0x1DCB7C0;  // CInstantTextBox::SetMaxHeight(box, h)
   std::uint32_t text_render = 0x1E49954;              // CInstantTextObject::Render
+  std::uint32_t layout_text = 0x1E25E20;              // 真排版函数（行数上限在这里）
   std::uint32_t global_current_idler_fallback = 0x334D1C8;  // g_CurrentIdler（优先从 Update 序言里读）
 };
 
@@ -93,10 +94,14 @@ struct Config {
   int screen_height = 0;    // 0 = 自动检测；否则用这个值（gui 坐标）
   bool log_all = false;     // yes = 每个 tooltip 都记一行（诊断用）
   bool resize_box = true;   // 压高度后把外框也缩到同样高（不缩的话背景会画到屏幕外）
+  int line_cap = 0;         // >70 = 改引擎把 tooltip 行数上限提到这么多（71..127，实验性）
 };
 const Config& config();
 
 void log_anchor_table();
 bool install_probes();
+
+// 实验性：改引擎把 tooltip 行数上限从 70 提到 config().line_cap（见 docs/LIFT_LINE_CAP.md）
+void line_cap_install();
 
 }  // namespace ttf
