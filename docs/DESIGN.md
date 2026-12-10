@@ -3,7 +3,7 @@
 结论先说：**能，dll 注入可以修**。原版不是“算错了位置”，而是**从头到尾没有给 tooltip 设高度上限**，
 所以文字比屏幕高的时候只能往屏幕外画。注入点很少——一个函数、三个字段。
 
-以下是 4.5 反编译（`stellaris_4.5_source.cpp`）+ 4.6.1 真实 exe（build `0x6B07CC2B`）两边的证据。
+以下是 4.5 反编译（`stellaris_4.5_source.cpp`）+ 4.6.2 真实 exe（build `0x6B12A621`）两边的证据。
 
 ## 1. 原版为什么顶出屏幕
 
@@ -39,8 +39,8 @@ if (y < 0) y = 0;                                     // ← 夹完就贴顶，�
 `CInstantTextObject::Render` 里本来就有裁剪和滚动两套机制，只是 tooltip 的 gui 定义没启用：
 
 ```c
-origin.y = 位置.y + scroll;                 // scroll 是 float 字段（4.6.1: +0x204）
-if (clip_flag) { ...SetScissorRectangle(...); }   // clip_flag（4.6.1: +0x208）
+origin.y = 位置.y + scroll;                 // scroll 是 float 字段（4.6.2: +0x204）
+if (clip_flag) { ...SetScissorRectangle(...); }   // clip_flag（4.6.2: +0x208）
 ```
 
 于是修法就是：**把高度上限压到屏幕内 + 打开裁剪 + 用滚轮改 scroll**。
@@ -56,10 +56,10 @@ if (clip_flag) { ...SetScissorRectangle(...); }   // clip_flag（4.6.1: +0x208�
 栈顶就是当前生效的那个；每帧比一下指针，不是栈顶就把状态丢掉，**绝不碰已释放的窗口**。
 
 屏幕尺寸走引擎**自己夹 tooltip 时用的那条链**（`CTooltipWindow::CalcTooltipPositionAndSetOffset`
-0x1143620 在 `0x1143771` 读的就是它）：
+0x114A840 在 `0x114A991` 读的就是它）：
 
 ```
-g_CurrentIdler(+0x334D1C8) → [+0xF0] CGui → [+0x108] → [+0x30] = 一对 int（宽, 高）
+g_CurrentIdler(+0x335A3D0) → [+0xF0] CGui → [+0x108] → [+0x30] = 一对 int（宽, 高）
 ```
 
 实测 2560x1440 屏幕、`gui_scale = 1.2` 时读到 **2133x1200**，和 `settings.txt` 里的
@@ -73,20 +73,20 @@ g_CurrentIdler(+0x334D1C8) → [+0xF0] CGui → [+0x108] → [+0x30] = 一对 in
 数值不像屏幕（比如 < 320×240）就退回 `GetClientRect`，再不行就什么都不做——
 **宁可不动，也不按错的值乱压**。
 
-## 3. 4.6.1（build `0x6B07CC2B`）地址表
+## 3. 4.6.2（build `0x6B12A621`）地址表
 
 `tools/locate.py` 每次都能从 exe 重新算出来并核对（当前全部对上）：
 
 | 用途 | RVA | 定位依据 |
 |---|---|---|
-| `CTooltipManager::CreateTooltipWindow` | **0x1143F60** | 唯一引用字符串 `ToolTipConceptWindow` 的函数 |
-| `CTooltipManager::HandleInput` | **0x1144670** | `Update` 里第一个遍历事件链表（`+0x128` 起、`+0xE8` 走 next、`+0xD8` 是类型）的调用 |
-| `CTooltipManager::Update` | 0x1144E60 | 调用 `CreateTooltipWindow` 两次，且序言是 `[idler+0xF0] → [+0x108]` |
-| `g_CurrentIdler` | 0x334D1C8 | `Update` 序言 `48 8B 05` 的目标（运行期现算） |
-| `CInstantTextBox::SetMaxHeight` | 0x1DCB7C0 | 写 `[rax+0x1C4]` 和 `[rcx+0x124]` 的小函数（不 hook，用来认偏移） |
-| `CInstantTextObject::Render` | 0x1E49954 | 含 `addss xmm0,[rcx+0x204]` 与 `cmp byte ptr [r15+0x208],0`（不 hook，用来核对） |
+| `CTooltipManager::CreateTooltipWindow` | **0x114B180** | 唯一引用字符串 `ToolTipConceptWindow` 的函数 |
+| `CTooltipManager::HandleInput` | **0x114B890** | `Update` 里第一个遍历事件链表（`+0x128` 起、`+0xE8` 走 next、`+0xD8` 是类型）的调用 |
+| `CTooltipManager::Update` | 0x114C080 | 调用 `CreateTooltipWindow` 两次，且序言是 `[idler+0xF0] → [+0x108]` |
+| `g_CurrentIdler` | 0x335A3D0 | `Update` 序言 `48 8B 05` 的目标（运行期现算） |
+| `CInstantTextBox::SetMaxHeight` | 0x1DD4720 | 写 `[rax+0x1C4]` 和 `[rcx+0x124]` 的小函数（不 hook，用来认偏移） |
+| `CInstantTextObject::Render` | 0x1E52924 | 含 `addss xmm0,[rcx+0x204]` 与 `cmp byte ptr [r15+0x208],0`（不 hook，用来核对） |
 
-## 4. 结构偏移（4.6.1，逐条有反汇编依据）
+## 4. 结构偏移（4.6.2，逐条有反汇编依据）
 
 `CTooltipWindow`
 
@@ -121,8 +121,8 @@ g_CurrentIdler(+0x334D1C8) → [+0xF0] CGui → [+0x108] → [+0x30] = 一对 in
 另外实测：tooltip 外框会**跟着文字框缩**（压完 maxHeight 后外框自己就变矮了），
 所以 v0.1 不用调 `SetSize`，外框照样在屏幕内。`win+0xB0`（外框留白）在实际 tooltip 上是 0。
 
-> 注意：这些偏移是 **Windows 4.6.1** 的。同一个字段在 4.5 Linux 里普遍小 8 字节左右
-> （比如文字对象 maxWidth 4.5 是 +0x1B8、4.6.1 是 +0x1C0；`hasConcept` 4.5 +0x224、4.6.1 +0x22C）。
+> 注意：这些偏移是 **Windows 4.6.2** 的。同一个字段在 4.5 Linux 里普遍小 8 字节左右
+> （比如文字对象 maxWidth 4.5 是 +0x1B8、4.6.2 是 +0x1C0；`hasConcept` 4.5 +0x224、4.6.2 +0x22C）。
 > 所以换版本一定要跑 `python tools/locate.py` 对一遍，别照抄。
 
 ## 4.5 引擎的 tooltip 天花板：1450px / ~70 行
@@ -185,14 +185,14 @@ B 从 `+0x15C` 起，(0x15C−0x40)/4 = **71 格**；循环最多写 70 行，�
 3. **字体没缩**。缩字体能“全都看得见”，但 3000 px 的内容压进 1000 px 屏幕要缩到 1/3，不清楚。
 4. 只在 `HandleInput` 里读滚轮、不吃事件，所以滚轮在底层控件上照常生效（列表照样能滚）。
 
-## 6. 实测到哪一步（2026-12-03，4.6.1）
+## 6. 实测到哪一步（4.6.1 / 4.6.2）
 
-对着真实 exe 跑过三次启动，日志坐实了这些：
+4.6.1 对着真实 exe 跑过三次启动；4.6.2 也启动游戏跑过一次，日志坐实了这些：
 
 ```
 plugin tooltip-fit: loaded               ← 启动器那边也认
-hook CreateTooltipWindow 已装（0x1143F60）
-hook HandleInput         已装（0x1144670）
+hook CreateTooltipWindow 已装（0x114B180）
+hook HandleInput         已装（0x114B890）
 HandleInput 第 1 帧已跑起来（屏幕 2560x1440）   ← 钩子真在跑，屏幕尺寸链也读对了
 ```
 
@@ -201,10 +201,10 @@ HandleInput 第 1 帧已跑起来（屏幕 2560x1440）   ← 钩子真在跑，
 
 ```
 logs\tooltip_fit.log
-  g_CurrentIdler = +0x334D1C8
-  屏幕（gui 坐标）：1920x1080            ← 这条不对就说明屏幕尺寸那条链读错了，先在 ini 里写 screen_height
-  hook CreateTooltipWindow 已装（0x1143F60）
-  hook HandleInput 已装（0x1144670）
+  g_CurrentIdler = +0x335A3D0
+  屏幕（gui 坐标）：2133x1200            ← 这条不对就说明屏幕尺寸那条链读错了，先在 ini 里写 screen_height
+  hook CreateTooltipWindow 已装（0x114B180）
+  hook HandleInput 已装（0x114B890）
   TOOLTIP #12 超出屏幕：文字 1782、可用 1056（屏 1920x1080）-> 压到 1041，藏起 741 px
   TOOLTIP 滚动 60 / 741 px（内容 1782，窗口 1041）
 ```

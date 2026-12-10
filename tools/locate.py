@@ -17,6 +17,9 @@
   4. 从 CreateTooltipWindow 的调用里认出 CInstantTextBox::SetMaxHeight（小函数，
      同时写 [rcx+0x124] 和 [rax+0x1C4]），由它的前一条指令得出 CTooltipWindow 里
      文字框的偏移；由它后面两个 add 得出外框留白
+  5. CInstantTextObject::Render：扫 `addss xmm,[reg+disp]`，要求同函数里还有
+     `cmp byte [reg+disp2],0`、字体 `[+0x1E8]`、文本 `[+0x168]/[+0x178]`，
+     由这两条指令读出 text::kScroll / text::kClip（不要用旧地址反查）
 """
 import json
 import os
@@ -218,17 +221,49 @@ def offsets_from_create(create_rva, set_max_height_rva):
     return text_box, pad_x, pad_y, set_size_slot
 
 
-def check_render_offsets(render_rva):
-    """核对 text::kScroll / text::kClip 的偏移（这两个靠 Render 里的用法认）"""
-    scroll = clip = None
-    for insn in disasm(render_rva):
-        m = re.match(r"xmm\d+, dword ptr \[r\w+ \+ (0x[0-9a-f]+)\]", insn["op"])
-        if insn["mnem"] == "addss" and m:
-            scroll = int(m.group(1), 16)
-        m = re.match(r"byte ptr \[r\w+ \+ (0x[0-9a-f]+)\], 0", insn["op"])
-        if insn["mnem"] == "cmp" and m and clip is None:
-            clip = int(m.group(1), 16)
-    return scroll, clip
+def find_render():
+    """定位 CInstantTextObject::Render，并读出 text::kScroll / text::kClip。
+
+    不能拿 src/anchors.h 里上一次的 text_render 当地址用 —— 游戏更新后那个地址
+    指向的是别的函数，会把无关的 `[+0x50]` 误认成 kClip。这里按函数特征找：
+
+      - 有一条 `addss xmm?, dword ptr [reg + kScroll]`
+      - 同函数里有一条 `cmp byte ptr [reg + kClip], 0`
+      - 还读字体指针 `[reg+0x1E8]` 与文本 std::string `[reg+0x168]/[reg+0x178]`
+
+    返回 (函数起点 RVA, scroll 偏移, clip 偏移)；找不到返回 (None, None, None)。
+    """
+    candidates = []
+    for s in sections:
+        if not s["exec"]:
+            continue
+        blob = data[s["rptr"]:s["rptr"] + s["rsize"]]
+        for i in range(len(blob) - 8):
+            if blob[i] != 0xF3 or blob[i + 1] != 0x0F or blob[i + 2] != 0x58:
+                continue
+            modrm = blob[i + 3]
+            if (modrm & 0xC0) != 0x80 or (modrm & 7) in (4, 5):
+                continue
+            candidates.append((base + s["va"] + i, struct.unpack_from("<I", blob, i + 4)[0]))
+
+    for site, scroll in candidates:
+        start, end = function_of(site - base)
+        if start is None or end - start > 0x800:
+            continue
+        clip = None
+        has_font = has_string = False
+        for insn in disasm(start):
+            if insn["mnem"] == "cmp" and clip is None:
+                m = re.match(r"byte ptr \[r\w+ \+ (0x[0-9a-f]+)\], 0$", insn["op"])
+                if m:
+                    clip = int(m.group(1), 16)
+            if "+ 0x1e8]" in insn["op"]:
+                has_font = True
+            if "+ 0x168]" in insn["op"] or "+ 0x178]" in insn["op"]:
+                has_string = True
+        if clip is not None and has_font and has_string:
+            return start, scroll, clip
+    return None, None, None
 
 
 def main():
@@ -265,10 +300,7 @@ def main():
         text_obj_off, box_max_h, text_max_h = offsets_from_set_max_height(set_max_height)
         text_box, pad_x, pad_y, set_size = offsets_from_create(create, set_max_height)
 
-    render_rva = current("text_render")
-    scroll_off = clip_off = None
-    if render_rva:
-        scroll_off, clip_off = check_render_offsets(render_rva)
+    render_rva, scroll_off, clip_off = find_render()
 
     def line(label, old, new, fmt="0x%X"):
         if new is None:
@@ -283,6 +315,7 @@ def main():
     line("Update", current("update"), update)
     line("g_CurrentIdler", current("global_current_idler_fallback"), idler)
     line("CInstantTextBox::SetMaxHeight", current("text_box_set_max_height"), set_max_height)
+    line("CInstantTextObject::Render", current("text_render"), render_rva)
 
     print("\n=== 结构偏移（从反汇编里读的）===")
     line("win::kTextBox", current("kTextBox", "win"), text_box)
@@ -309,6 +342,8 @@ def main():
         text = re.sub(r"(global_current_idler_fallback = )0x[0-9A-Fa-f]+", r"\g<1>0x%X" % idler, text)
     if set_max_height:
         text = re.sub(r"(text_box_set_max_height = )0x[0-9A-Fa-f]+", r"\g<1>0x%X" % set_max_height, text)
+    if render_rva:
+        text = re.sub(r"(text_render = )0x[0-9A-Fa-f]+", r"\g<1>0x%X" % render_rva, text)
     for name, namespace, value in (("kTextBox", "win", text_box), ("kPadX", "win", pad_x),
                                    ("kPadY", "win", pad_y), ("kTextObject", "box", text_obj_off),
                                    ("kScroll", "text", scroll_off), ("kClip", "text", clip_off)):

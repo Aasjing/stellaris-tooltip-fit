@@ -6,23 +6,23 @@
 
 namespace ttf {
 
-// 4.6.1 build 0x6B07CC2B 里定位到的锚点（定位方法见 tools/locate.py 与 docs/DESIGN.md）
+// 4.6.2 build 0x6B12A621 里定位到的锚点（定位方法见 tools/locate.py 与 docs/DESIGN.md）
 struct AnchorsRva {
   // CTooltipManager::CreateTooltipWindow(manager, guiObject, tooltipKey, concept, text, extra)
   // 用字符串 "ToolTipConceptWindow" 的唯一引用者定位；返回新建的 CTooltipWindow*
-  std::uint32_t create_tooltip_window = 0x1143F60;
+  std::uint32_t create_tooltip_window = 0x114B180;
   // CTooltipManager::HandleInput(manager)：每帧遍历输入事件（含滚轮），用来做 tooltip 滚动
-  std::uint32_t handle_input = 0x1144670;
+  std::uint32_t handle_input = 0x114B890;
   // CTooltipManager::Update(manager)：只用来在运行期反查 g_CurrentIdler 的地址
-  std::uint32_t update = 0x1144E60;
+  std::uint32_t update = 0x114C080;
 
   // 以下不 hook，只用来在日志/工具里交叉核对
-  std::uint32_t text_box_set_max_height = 0x1DCB7C0;  // CInstantTextBox::SetMaxHeight(box, h)
-  std::uint32_t text_render = 0x1E49954;              // CInstantTextObject::Render
-  std::uint32_t global_current_idler_fallback = 0x334D1C8;  // g_CurrentIdler（优先从 Update 序言里读）
+  std::uint32_t text_box_set_max_height = 0x1DD4720;  // CInstantTextBox::SetMaxHeight(box, h)
+  std::uint32_t text_render = 0x1E52924;              // CInstantTextObject::Render
+  std::uint32_t global_current_idler_fallback = 0x335A3D0;  // g_CurrentIdler（优先从 Update 序言里读）
 };
 
-// CTooltipWindow（Windows 4.6.1）里的字段偏移
+// CTooltipWindow（Windows 4.6.2）里的字段偏移
 namespace win {
 constexpr std::size_t kContainer = 0x10;   // CContainerWindow*（tooltip 的外框）
 constexpr std::size_t kTextBox = 0xF0;     // CInstantTextBox*（名字是 "text" 的那个）
@@ -58,7 +58,7 @@ constexpr std::size_t kWindowCount = 0x4C;  // int
 }  // namespace mgr
 
 // 屏幕尺寸（gui 坐标）：[[g_CurrentIdler+0xF0]+0x108] + 0x30 是一对 int（宽, 高）。
-// 依据：CTooltipWindow::CalcTooltipPositionAndSetOffset（0x1143620）在 0x1143771 就是读这个，
+// 依据：CTooltipWindow::CalcTooltipPositionAndSetOffset（0x114A840）在 0x114A991 就是读这个，
 // 拿它跟窗口尺寸比大小决定夹不夹。注意别用 Update 里的 +0x84×+0x358 —— 那是鼠标倾向用的，不是屏幕。
 namespace gfx {
 constexpr std::size_t kWidth = 0x30;

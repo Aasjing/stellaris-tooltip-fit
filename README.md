@@ -1,13 +1,13 @@
 # Tooltip Fit (tooltip-fit)
 
-版本 **0.1.0**。安装包见 [Releases](https://github.com/Aasjing/stellaris-tooltip-fit/releases/latest)
-（`tooltip-fit-0.1.0.zip` + `.sha256`）。dll 注入插件：原版 tooltip 内容比屏幕还高时会顶到屏幕外、下半截看不到，
+版本 **0.1.1**。安装包见 [Releases](https://github.com/Aasjing/stellaris-tooltip-fit/releases/latest)
+（`tooltip-fit-0.1.1.zip` + `.sha256`）。dll 注入插件：原版 tooltip 内容比屏幕还高时会顶到屏幕外、下半截看不到，
 这个插件把它压到屏幕内，超出的部分用鼠标滚轮滚。
 
 - 逆向细节、地址表、结构偏移、为什么这么改：见 [`docs/DESIGN.md`](docs/DESIGN.md)
-- 状态：地址/偏移对着 4.6.1（build `0x6B07CC2B`）exe 反汇编逐条核过；**游戏内已实测：**
-  DLL 加载（启动器报 `plugin tooltip-fit: loaded`）、两个钩子装上、`HandleInput` 每帧在跑、
-  屏幕尺寸链读到 `2560x1440`。**tooltip 压制/滚动的视觉效果还没人实测**（跑一次看日志确认）
+- 状态：地址/偏移对着 4.6.2（build `0x6B12A621`）exe 反汇编逐条核过；4.6.1 时游戏内实测过
+  DLL 加载、两个钩子装上、`HandleInput` 每帧在跑、屏幕尺寸链读到 `2133x1200`。
+  **4.6.2 已实测 DLL 加载 + 两个钩子装上 + 屏幕链（2133x1200）；tooltip 压制/滚动的视觉效果还没人实测**
 
 ## 做了什么
 
@@ -25,7 +25,7 @@
 
 ```bat
 :: 用发布包（从 Releases 下载）
-stl plugin install "tooltip-fit-0.1.0.zip"
+stl plugin install "tooltip-fit-0.1.1.zip"
 
 :: 或者开发时挂工作区这份（config/ 与 logs/ 留在工程目录）
 stl plugin install "<本工程路径>" --link
@@ -36,8 +36,8 @@ stl launch
 判断真的加载了：`logs\tooltip_fit.log` 里应该有
 
 ```
-hook CreateTooltipWindow 已装（0x1143F60）
-hook HandleInput 已装（0x1144670）
+hook CreateTooltipWindow 已装（0x114B180）
+hook HandleInput 已装（0x114B890）
 ```
 
 ## 构建
@@ -97,8 +97,8 @@ MinHook 放别处就设 `$MINHOOK_DIR`。
 看 `<插件目录>\logs	ooltip_fit.log`（`--link` 安装时就在工程目录 `logs/`）：
 
 ```
-hook CreateTooltipWindow 已装（0x1143F60）
-hook HandleInput         已装（0x1144670）
+hook CreateTooltipWindow 已装（0x114B180）
+hook HandleInput         已装（0x114B890）
 屏幕（gui 坐标）：2133x1200                                   ← 这条不对就先手写 screen_height
 TOOLTIP #12 超出屏幕：文字 1450、可用 1176（屏 2133x1200）-> 压到 1176，藏起 274 px
 ```
@@ -127,6 +127,7 @@ exe 路径：`--exe` → `$STELLARIS_EXE` → 常见 Steam 位置。
 | 游戏版本 | build | CreateTooltipWindow | HandleInput | 状态 |
 |---|---|---|---|---|
 | 4.6.1 | `0x6B07CC2B` | 0x1143F60 | 0x1144670 | 未实测 |
+| 4.6.2 | `0x6B12A621` | 0x114B180 | 0x114B890 | 未实测（地址/偏移已核） |
 
 ## 目录
 
